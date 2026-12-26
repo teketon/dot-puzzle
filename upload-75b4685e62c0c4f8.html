@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ドット吸い取りパズル</title>
+<style>
+html,body{margin:0;height:100%;background:#f7dfb4;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+#game{width:100%;height:100%}
+#nameForm{position:fixed;left:50%;top:50%;transform:translate(-50%,-10%);background:#fff6e3;border:4px solid #8a5a2b;border-radius:12px;padding:14px;width:260px;text-align:center;font:700 15px/1.5 sans-serif;color:#6b4423;z-index:10}
+#nameForm input{width:90%;font:700 18px sans-serif;padding:6px;margin:8px 0;border:2px solid #c8935a;border-radius:6px;text-align:center}
+#nameForm button{font:700 15px sans-serif;padding:8px 14px;margin:4px;border:3px solid #8a5a2b;border-radius:8px;background:#fff;color:#6b4423}
+#nameForm button.main{background:#ffe066}
+#load{position:fixed;inset:0;display:grid;place-items:center;font:700 18px/1.4 sans-serif;color:#6b4423}
+</style>
+</head>
+<body>
+<div id="load">ゲームを読み込み中…</div>
+<div id="game"></div>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+<script>
+{
+// ===== 1. データ（色とドット絵） =====
+const COLORS = {
+  '.':0x8fd3ff, L:0x5fb4f0, C:0xd2e6f5,         // 空（明・濃）・雲
+  R:0xe84a5f, D:0x8e1c33,                       // 赤（明・暗）
+  P:0xff9eb5, W:0xffffff, K:0x3a3a4a,           // ピンク・白・ふち
+  S:0xf6d6a8, s:0xd8ae78,                       // キノコの軸（明・暗）
+  G:0x5cc85c, g:0x3a9a44,                       // 草（明・暗）
+  T:0x2e8b3e, t:0x1d5e2a,                       // 木の葉（明・暗）
+  B:0x9a6436, b:0x6b4423,                       // 茶色（明・暗）
+  M:0x8a9bb0, m:0x66768b,                       // 山（明・暗）
+  Y:0xffd84a, o:0xffa63a,                       // 黄色・オレンジ
+  H:0xfff2d6, h:0xe3cfa6,                       // 家の壁（明・暗）
+  N:0x4a7fd0, p:0xd9c08c,                       // 窓・道
+  V:0xa45ee0                                    // 紫
+};
+// sizes：パーツの数字の候補（大きい絵ほど大きくする）
+const LEVELS = [
+  {name:'ハート', sizes:[10,15,20,25,30], art:[
+    '................',
+    '................',
+    '...RRR....RRR...',
+    '..RPPRR..RRRRR..',
+    '.RPPRRRRRRRRRRR.',
+    '.RPRRRRRRRRRRRR.',
+    '.RRRRRRRRRRRRRD.',
+    '.RRRRRRRRRRRRRD.',
+    '..RRRRRRRRRRRD..',
+    '...RRRRRRRRRD...',
+    '....RRRRRRRD....',
+    '.....RRRRRD.....',
+    '......RRRD......',
+    '.......RD.......',
+    '................',
+    '................']},
+  {name:'キノコ', sizes:[20,30,40,50,60], art:[
+    '................................',
+    '................................',
+    '..........................CCCCC.',
+    '..CCCCC.....KKKKKKKK.....CCCCCCC',
+    '.CCCCCCC.KKKRRRRRWWWKKK...CCCCC.',
+    '..CCCCCKKWWWRRRRWWWWWRRKK.......',
+    '......KRWWWWWRRRRWWWRRRRRK......',
+    '.....KRRWWWWWRRRRRWRRRRRRRK.....',
+    '....KRRRWWWWWRRRRRRRRRRRWRRK....',
+    '...KRRRRRWWWRRRRRRRRRRDWWWDDK...',
+    '...KRRRRRRRRRRWWWRRRRRWWWWWDK...',
+    '..KRRWWWRRRRRRWWWRRRRRDWWWDDDK..',
+    '..KRRWWWRRRRRRWWWRRRRRDDWDDDDK..',
+    '..KRRWWWRRRRRRRRRRRRRRDDDDDDDK..',
+    '..KRRRRRRRRRRRRRRRRRRRDDDDDDDK..',
+    '..KRRRRRRRRRRRRRRRRRRRDDDDDDDK..',
+    '..KKKKKKKKKKKKKKKKKKKKKKKKKKKK..',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSKSSSSKssK..........',
+    '..........KSSKSSSSKssK..........',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSSSSSSsssK..........',
+    '..........KSSSSSSSsssK..........',
+    '...........KSSSSSSssK...........',
+    'g..g..g..g.KKKKKKKKKKg..g..g..g.',
+    'GGgGGGGgGGGGgGGGGgGGGGgGGGGgGGGG',
+    'GgGGGGgGGGGgGGGGgGGGGgGGGGgGGGGg',
+    'gGGGGgGGGGgGGGGgGGGGgGGGGgGGGGgG',
+    'GGGGgGGGGgGGGGgGGGGgGGGGgGGGGgGG']},
+  {name:'おうち', sizes:[40,60,80,100,120], cols:5, late:'.LC', art:[
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLCLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLYLLLLLLLLLLLLL',
+    'LLLLLLLLLLLLLLLLCCCCCCCLLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYLLLLLLLLLL',
+    'LLLLLLLLLLCCCCCCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYYLLLLLLLLL',
+    'LLLLLLLLCCCCCCCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYYYYLLLLLLLL',
+    'LLLLLLLCCCCCCCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYYYYLLLLLLLL',
+    'LLLLLLLLCCCCCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYYYoLLLLLLLL',
+    'LLLLLLLLLLCCCCCCCCCLLLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYYYoooLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYYoooLLLLLLLL',
+    'LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLYYYYYYYooooLLLLLLLL',
+    '................................C............YYYYYYooooo........',
+    '...........................CCCCCCCCCCC........YYYYooooo.........',
+    '..........................CCCCCCCCCCCCC........YYooooo..........',
+    '...........................CCCCCCCCCCC............o.............',
+    '................................C...............................',
+    '................C...............................................',
+    '...............CCC..............................................',
+    '..............CCCCC.............................................',
+    '............CCCCCCCCC.................................C.........',
+    '...........CCCCCMCCCCC...............................CCC........',
+    '..........MMTMMMMmmmmmm...............KK............CCCCC.......',
+    '........MTTTTTTTMmmmmmmmm............KRDK.........CCCCCCCCC.....',
+    '.......TTTTTTTTTTTmmmmmmmm..........KRRDDK.......MMMMMMmmmmm....',
+    '......TTTTTTTTTTTTTmmmmmmmm........KRRRDDDK....MMMMMMMMmmmmmmm..',
+    '....MMTTGGGTTTTTTTTmmmmmmmmmm.....KRRRRDDDDK..MMMMMMMMMmmmmmmmm.',
+    '...MMTTGGGGGTTTTTTTTmmmmmmmmmm...KRRRRRDDDDDKMMMMMMMMMMmmmmmmmmm',
+    '..MMMTTTGGGTTTTTTTTtmmmmmmmmmmM.KRRRRRRDDDDDDKMMMMMMMMMmmmmmmmmm',
+    'MMMMMTTTTTTTTTTTTTttmmmmmmmmmmMKRRRRRRRDDDDDDDKMMMMMMMMmmmmmmmmm',
+    'MMMMTTTTTTTTTTTTTttttmmmmmmmmmKRRRRRRRRDDDDDDDDKMMMMMMMmmmmmmmmm',
+    'MMMMMTTTTTTTTTTTttttmmmmmmmmmKRRRRRRRRRDDDDDDDDDKMMMMMMmmmmmmmmm',
+    'MMMMMTTTTTTTTTTtttttmmmmmmmRRKRRRRRRRRRDDDDDDDDDKDDMMMMmmmmmmmmm',
+    'MMMMMTTTTTTTTTttttttmmmmmmmmmmKHHHHHHHHHHHHHhhhKMMMMMMMmmmmmmmmm',
+    'MMMMMMTTTTTTTttttttmmmmmmmmmmmKHHHHHHHHHHHHHhhhKMMMMMMMmmmmmmmmm',
+    'MMMMMMTTTTTTtttttttmmmmmmmmmmmKHWNNHHHHHHHWNNhhKMMMMMMMmmmmmmmmm',
+    'MMMMMMMTTTTtttttttmmmmmmmmmmmmKHNNNHHHHHHHNNNhhKMMMMMMMmmmmmmmmm',
+    'MMMMMMMMMTttttttMmmmmmmmmmmmmmKHNNNHHHHHHHNNNhhKMMMMMMMmmmmmmmmm',
+    'GGgGGGGGGGGBtBGGGGGGGGGGYGGGGGKHNNNHBBBBBHNNNhhKGGGGGGGGGgGGGGGG',
+    'GGGGYGGgGGGBBBGGGGgGGGGGPGGGGgKHNNNHBBBBBHNNNhhKGGGgGGGGGGGGGGgG',
+    'GgGGPGGGGGGBBBGGGGGGGGGgGGGGGGKHHHHHBBBBBHHHhhhKGGGGGGGGgGYGGGGG',
+    'GGGGGGgGGGGBBBGGGgGYGGGGGGGGgGKHHHHHBBBBBHHHhhhKGGgGGGGGGGPGGgGG',
+    'gGGGGGGGGGGBBBGGGGGPGGgGGGGGGGKHHHHHBBBBBHHHhhhKGGGGYGGgGGGGGGGG',
+    'GGGGGgGGYGGBBBGGgGGGGGGGGGGgGGKHHHHHBBBYBHHHhhhKGgGGPGGGGGGGgGGG',
+    'GGGGGGGGPGgBBBGGGGGGGgGGGGGGGGKHHHHHBBBBBHHHhhhKGGGGGGgGGGGGGGGG',
+    'GGGGgGGGGGGBBBGgGGGGGGGGGGgGGGKHHHHHBBBBBHHHhhhKgGGGGGGGGGGgGGGG',
+    'GGGGGGGGGgGBBBGGGGGGgGGGGGGGppKHHHHHBBBBBHHHhhhKGGGGGgGGGGGGGGGG',
+    'GGGgGGGGGGGBBBgGGGGGGGGGGgGGGpKKKKKKKKKKKKKKKKKKGGGGGGGGGGgGGGGG',
+    'GGGGGGGGgGGBBBGGGGGgGGGGGGGGGGpppppGGGGGGgGGGGGGGGGGgGGGGGGGGGGg',
+    'GGgGGGGGGGGGGgGGGGGGGGGGgGGGGGppppppGGGGGGGGGGgGGGGGGGGGGgGGGGGG',
+    'GGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGppppppGGGgGGGGGGGGGGgGGGGGGGGGGgG',
+    'GgGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGppppppGGGGGGGgGGGGGGGGGGgGGGGGGG',
+    'GGGGGGgGGGGGGGGGGgGGGGGGGGGGgGGGpppppppgGGGGGGGGGGgGGGGGGGGGGgGG',
+    'gGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGGGppppppppGGGgGGGGGGGGGGgGGGGGGGG',
+    'GGGGGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGppppppppGGGGGGGgGGGGGGGGGGgGGG',
+    'GGGGGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGpppppppppgGGGGGGGGGGgGGGGGGGGG',
+    'GGGGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGpppppppppGGGGgGGGGGGGGGGgGGGG',
+    'GGGGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGGGGpppppppppGGGGGGGGgGGGGGGGGGG',
+    'GGGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGGGppppppppppGgGGGGGGGGGGgGGGGG',
+    'GGGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGppppppppppGGGGGgGGGGGGGGGGg',
+    'GGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGGpppppppppppGGGGGGGGgGGGGGG',
+    'GGGGGGGgGGGGGGGGGGgGGGGGGGGGGgGGGGGGGGppppppppppppGgGGGGGGGGGGgG']}
+];
+
+// チュートリアル用の面（30×30）。パーツと押す順番は固定
+// 下から：茶色2段 → 緑4段 → 虹の帯（5マス幅×22段）→ 空
+const TUTORIAL = {name:'チュートリアル', art:[
+    '..............................',
+    '..CCCC.....CCCCC......CCCC....',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'RRRRRoooooYYYYYTTTTTNNNNNVVVVV',
+    'GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+    'GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+    'GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+    'GGGGGGGGGGGGGGGGGGGGGGGGGGGGGG',
+    'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',
+    'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'],
+  // 0〜8番目は順番どおりに押す。9番目から先は自由
+  seq:[
+    {ch:'B', n:30},
+    {ch:'B', n:30},
+    {ch:'G', n:60},
+    {ch:'G', n:60},
+    {ch:'R', n:110},
+    {ch:'o', n:110},
+    {ch:'Y', n:110},
+    {ch:'T', n:110},
+    {ch:'N', n:110},
+    {ch:'V', n:40},
+    {ch:'.', n:20},
+    {ch:'C', n:13},
+    {ch:'V', n:40},
+    {ch:'.', n:20},
+    {ch:'V', n:30},
+    {ch:'.', n:7}]};
+const TUT_GUIDED = 9;
+
+// ===== ランキング（Supabase） =====
+// Supabaseの設定（2つとも入れると、みんなのランキングになる。空のときは、この端末の中だけに保存）
+const SUPABASE_URL = 'https://oeuuieyyfyuyicfxffmw.supabase.co';   // てけとんさんのSupabase（dot-puzzle）の住所
+const SUPABASE_KEY = '';   // ← '' の間に「Publishable key」（sb_publishable_ で始まる）を貼る。service_role / secret キーは絶対に入れない
+const RANK_MAX = 20;
+// パーツの並びを決める「種」。シミュレーションで、詰まりにくいものを選んだ
+const STAGE_SEEDS = [138, 94, 54];
+const isOnline = () => SUPABASE_URL !== '' && SUPABASE_KEY !== '';
+const sbHeaders = () => {
+  const h = {apikey: SUPABASE_KEY, 'Content-Type': 'application/json'};
+  if (SUPABASE_KEY.startsWith('eyJ')) h.Authorization = 'Bearer ' + SUPABASE_KEY;   // 古い形式（anon）のキーのときだけ付ける
+  return h;
+};
+async function withTimeout(promise, ms){
+  return Promise.race([promise, new Promise((_, ng) => setTimeout(() => ng(new Error('timeout')), ms))]);
+}
+// ランキングは、ステージ2とステージ3だけ（ステージ1は練習なので登録しない）
+const RANK_STAGES = [2, 3];
+// そのステージの上位20件を、点数の高い順にもらう（stage は 2 か 3）
+async function fetchRanking(stage){
+  if (!isOnline()) {
+    try { return JSON.parse(localStorage.getItem('dotpuzzle-ranking-' + stage) || '[]'); } catch (e) { return []; }
+  }
+  const url = `${SUPABASE_URL}/rest/v1/scores?select=name,score,created_at&stage=eq.${stage}&order=score.desc,created_at.asc&limit=${RANK_MAX}`;
+  const res = await withTimeout(fetch(url, {headers: sbHeaders()}), 8000);
+  if (!res.ok) throw new Error('ranking ' + res.status);
+  return res.json();
+}
+// 名前と点数を登録する
+async function submitScore(name, score, stage){
+  if (!isOnline()) {
+    const list = await fetchRanking(stage);
+    list.push({name, score, created_at: new Date().toISOString()});
+    list.sort((a, b) => b.score - a.score || a.created_at.localeCompare(b.created_at));
+    try { localStorage.setItem('dotpuzzle-ranking-' + stage, JSON.stringify(list.slice(0, RANK_MAX))); } catch (e) {}
+    return;
+  }
+  const res = await withTimeout(fetch(`${SUPABASE_URL}/rest/v1/scores`, {
+    method: 'POST', headers: {...sbHeaders(), Prefer: 'return=minimal'}, body: JSON.stringify({name, score, stage})
+  }), 8000);
+  if (!res.ok) throw new Error('submit ' + res.status);
+}
+// ベスト20に入るか
+function isRankIn(list, score){
+  return score > 0 && (list.length < RANK_MAX || score > list[list.length - 1].score);
+}
+
+// 3つの画面で使う、ボタンを作る道具
+function makeButton(scene, x, y, label, cb, w, depth = 0, h = 40, size = 15){
+  const b = scene.add.rectangle(x, y, w, h, 0xffffff).setStrokeStyle(3, 0x8a5a2b).setInteractive({useHandCursor: true}).setDepth(depth);
+  const t = scene.add.text(x, y, label, {fontFamily:'sans-serif', fontSize: size + 'px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5).setDepth(depth);
+  b.on('pointerdown', cb);
+  t.box = b;
+  return t;
+}
+function bgmButton(scene){
+  const t = makeButton(scene, 40, 32, bgmOn ? '♪ON' : '♪OFF', () => {
+    bgmOn = !bgmOn;
+    if (bgmOn) { unlockAudio(); startBgm(); } else stopBgm();
+    t.setText(bgmOn ? '♪ON' : '♪OFF');
+  }, 64);
+  return t;
+}
+
+// ===== 2. 定数（画面の配置・速さ） =====
+const W = 390, H = 780;
+const BOARD = 360, GX = 15, GY = 64;          // ドット絵を描く範囲（マス数に合わせて1マスの大きさが変わる）
+const SLOT_MAX = 5, SLOT_Y = 514;             // 登録スペース
+const TRAY_COLS = 4, TRAY_Y = 614;            // パーツの山（ふつうは4列。cols を書いたステージはその列数）
+const TICK_MS = 105;                          // 吸い取りの間隔（ミリ秒）
+const FLY_MS = 480;                           // ドットが飛んでいく時間（ミリ秒）
+// 同時に吸い取ったパーツの数(k)ごとの見た目：1ドットの点数は 2のk乗
+// 同時に吸い取っている数＝コンボ。数が増えるほど大きく・派手に
+const COMBO_STYLE = [
+  null,
+  {color:'#6b4423', stroke:'#ffffff', size:16, glow:0,  label:''},
+  {color:'#ffd400', stroke:'#7a4a00', size:18, glow:6,  label:'2コンボ！'},
+  {color:'#ff8c1a', stroke:'#7a2a00', size:20, glow:10, label:'3コンボ！'},
+  {color:'#ff3fa4', stroke:'#5a0033', size:22, glow:14, label:'4コンボ！'},
+  {color:'#b84dff', stroke:'#2a0055', size:24, glow:18, label:'5コンボ！'}
+];
+const FEVER_STYLE = {color:'#ffffff', stroke:'#2a0055', size:26, glow:22, label:'フィーバー！！'};
+// 文字を虹色に塗る（timeを変えると、色が横に流れる）
+function rainbowFill(txt, time){
+  const w = Math.max(txt.width, 10);
+  const g = txt.context.createLinearGradient(0, 0, w, 0);
+  for (let i = 0; i <= 6; i++) {
+    const c = Phaser.Display.Color.HSVToRGB(((time / 900) + i / 6) % 1, .85, 1);
+    g.addColorStop(i / 6, `rgb(${c.r},${c.g},${c.b})`);
+  }
+  txt.setFill(g);
+}
+const FEVER_NEED_MS = 500;                    // 5個同時を0.5秒続けるとフィーバー
+const FEVER_AFTER_MS = 5000;                  // フィーバーの長さ（5個同時の間は減らない）
+const FEVER_ADD_MS = 300;                     // フィーバー中にパーツを置くと、0.3秒のびる
+const FEVER_POINT = 50;                       // フィーバー中は、1ドット50点
+const loadBest = lv => { try { return Number(localStorage.getItem('dotpuzzle-best-' + lv)) || 0; } catch (e) { return 0; } };
+// クリアしたステージを、ブラウザに保存する（閉じても残る）
+const loadCleared = () => { try { return JSON.parse(localStorage.getItem('dotpuzzle-cleared') || '[]'); } catch (e) { return []; } };
+const saveCleared = lv => {
+  const list = loadCleared();
+  if (!list.includes(lv)) { list.push(lv); try { localStorage.setItem('dotpuzzle-cleared', JSON.stringify(list)); } catch (e) {} }
+};
+// ステージ1はいつでも遊べる。2から先は、1つ前をクリアすると遊べる
+const isUnlocked = lv => lv === 0 || loadCleared().includes(lv - 1) || loadCleared().includes(lv);
+const saveBest = (lv, v) => { try { localStorage.setItem('dotpuzzle-best-' + lv, String(v)); } catch (e) {} };
+
+// ===== 3. 音（効果音とBGMを、ブラウザで合成する） =====
+let actx = null, noiseBuf = null;
+let bgmOn = true, bgmTimer = null, bgmStep = 0, bgmNext = 0;
+let feverBgm = false;                          // フィーバー中はBGMを切り替える
+
+// 最初のタップで音を使えるようにする（iPadなどのブラウザの決まり）
+const unlockAudio = () => {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.2, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  if (actx.state === 'suspended') actx.resume();
+  if (bgmOn && !bgmTimer) startBgm();
+};
+document.addEventListener('pointerdown', unlockAudio);
+document.addEventListener('touchend', unlockAudio);
+
+// 吸い取りの効果音：「シュッ」（ノイズ）＋「チュポッ」（音の高さが上がる）
+function suckSound(i){
+  if (!actx) return;
+  const t = actx.currentTime, k = 1 + i * 0.07;
+  const src = actx.createBufferSource(); src.buffer = noiseBuf;
+  const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5;
+  bp.frequency.setValueAtTime(400 * k, t);
+  bp.frequency.exponentialRampToValueAtTime(2600 * k, t + 0.08);
+  const ng = actx.createGain();
+  ng.gain.setValueAtTime(0.0001, t);
+  ng.gain.exponentialRampToValueAtTime(0.10, t + 0.03);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  src.connect(bp).connect(ng).connect(actx.destination);
+  src.start(t); src.stop(t + 0.1);
+  const osc = actx.createOscillator(); osc.type = 'sine';
+  osc.frequency.setValueAtTime(260 * k, t + 0.04);
+  osc.frequency.exponentialRampToValueAtTime(1000 * k, t + 0.1);
+  const og = actx.createGain();
+  og.gain.setValueAtTime(0.0001, t + 0.04);
+  og.gain.exponentialRampToValueAtTime(0.09, t + 0.06);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+  osc.connect(og).connect(actx.destination);
+  osc.start(t + 0.04); osc.stop(t + 0.13);
+}
+
+// BGM：8小節のメロディとベースを、くり返し流す（数字は音の高さ、nullは休み）
+const MELODY = [
+  72,76,79,76, 72,76,79,81,   79,null,76,null, 74,76,72,null,
+  69,72,77,72, 69,72,77,79,   76,null,74,null, 67,71,74,null,
+  72,76,79,76, 72,76,79,81,   79,null,76,null, 74,76,72,null,
+  69,72,77,72, 69,72,77,79,   76,74,72,null, null,null,null,null
+];
+const BASS_ROOTS = [48,48,53,55, 48,48,53,48];   // 小節ごとのベースの音
+const BPM = 126, STEP = 60 / BPM / 2;           // 8分音符1つの長さ（秒）
+const mtof = n => 440 * Math.pow(2, (n - 69) / 12);
+
+function note(n, t, dur, type, vol){
+  const osc = actx.createOscillator(), g = actx.createGain();
+  osc.type = type; osc.frequency.value = mtof(n);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(actx.destination);
+  osc.start(t); osc.stop(t + dur + 0.02);
+}
+function startBgm(){
+  if (!actx || bgmTimer) return;
+  bgmNext = actx.currentTime + 0.1;
+  bgmTimer = setInterval(() => {
+    while (bgmNext < actx.currentTime + 0.15) {           // 少し先の音まで予約しておく
+      const step = feverBgm ? FEVER_STEP : STEP;
+      const up = feverBgm ? 5 : 0;                          // フィーバー中は音を高くする
+      const m = MELODY[bgmStep % MELODY.length];
+      if (m !== null) {
+        note(m + up, bgmNext, step * 0.9, 'square', 0.03);
+        if (feverBgm) note(m + up + 12, bgmNext, step * 0.5, 'sawtooth', 0.012);   // 1オクターブ上を重ねる
+      }
+      const root = BASS_ROOTS[Math.floor(bgmStep / 8) % BASS_ROOTS.length] + up;
+      note(root + (bgmStep % 2 ? 12 : 0), bgmNext, step * 0.8, 'triangle', 0.07);
+      if (feverBgm) hat(bgmNext, bgmStep % 2 ? 0.02 : 0.04);   // チッチッという刻み
+      bgmStep++; bgmNext += step;
+    }
+  }, 25);
+}
+function stopBgm(){ clearInterval(bgmTimer); bgmTimer = null; }
+const FEVER_STEP = 60 / 172 / 2;                  // フィーバー中のテンポ（速い）
+function hat(t, vol){
+  const src = actx.createBufferSource(); src.buffer = noiseBuf;
+  const hp = actx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7000;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+  src.connect(hp).connect(g).connect(actx.destination);
+  src.start(t); src.stop(t + 0.05);
+}
+// フィーバー開始のファンファーレ
+function feverSound(){
+  if (!actx) return;
+  const t = actx.currentTime;
+  [72, 76, 79, 84, 88, 91, 96].forEach((n, i) => {
+    note(n, t + i * 0.06, 0.3, 'square', 0.03);
+    note(n - 12, t + i * 0.06, 0.3, 'triangle', 0.05);
+  });
+  note(103, t + 0.45, 0.8, 'triangle', 0.06);
+  note(96, t + 0.45, 0.8, 'square', 0.025);
+}
+
+// 同時吸い取りの音：人数が多いほど高く・キラキラに
+const CHIME = [84, 88, 91, 96, 100];            // ド・ミ・ソ・高いド・高いミ
+function comboSound(k){
+  if (!actx || k < 2) return;
+  const t = actx.currentTime;
+  note(CHIME[k - 1], t, 0.12 + k * 0.03, 'triangle', 0.02 + k * 0.008);
+}
+// 同時吸い取りの段階が上がった瞬間のファンファーレ（k個の音を駆け上がる）
+function levelUpSound(k){
+  if (!actx || k < 2) return;
+  const t = actx.currentTime;
+  for (let i = 0; i < k; i++) {
+    note(CHIME[i], t + i * 0.05, 0.25, 'square', 0.025);
+    note(CHIME[i] - 12, t + i * 0.05, 0.25, 'triangle', 0.04);
+  }
+  if (k === 5) note(108, t + 0.3, 0.6, 'triangle', 0.05);   // MAXのときは最後にもう1音
+}
+
+// ===== 4. ルールの共通部品 =====
+// 各列の、いちばん下に残っているドットの一覧
+function exposedCells(alive, n){
+  const list = [];
+  for (let c = 0; c < n; c++)
+    for (let r = n - 1; r >= 0; r--)
+      if (alive(r, c)) { list.push({r, c}); break; }
+  return list;
+}
+// その色の中で「いちばん下の段」のドットを選ぶ（同じ段なら左から）
+function lowest(list, colorOf, ch){
+  let best = null;
+  for (const e of list) {
+    if (colorOf(e) !== ch) continue;
+    if (!best || e.r > best.r || (e.r === best.r && e.c < best.c)) best = e;
+  }
+  return best;
+}
+
+// ===== 5. パーツを作る（必ずクリアできる順番を、シミュレーションで作る） =====
+// 疑似乱数：同じ種（seed）からは、毎回同じ数の並びが出る
+function makeRng(seed){
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function buildTray(art, sizes, seed, cols = TRAY_COLS, late = ''){
+  const rand = makeRng(seed);
+  const n = art.length;
+  const alive = art.map(r => r.split('').map(() => true));
+  const remain = {};
+  art.join('').split('').forEach(ch => remain[ch] = (remain[ch] || 0) + 1);
+  let total = n * n;
+  const isAlive = (r, c) => alive[r][c];
+  const colorOf = e => art[e.r][e.c];
+  const seq = [];
+  while (total > 0) {
+    // 吸える位置に多く出ている色ほど選ばれやすくする（細かすぎるパーツを減らすため）
+    const colors = exposedCells(isAlive, n).map(colorOf);
+    // late に書いた色（空や雲）は、ほかに吸える色があるうちは、なるべく選ばない
+    const early = colors.filter(c => !late.includes(c));
+    const pool = early.length && rand() < 0.9 ? early : colors;
+    const ch = pool[Math.floor(rand() * pool.length)];
+    const size = Math.min(sizes[Math.floor(rand() * sizes.length)], remain[ch]);
+    let got = 0;
+    while (got < size) {
+      const e = lowest(exposedCells(isAlive, n), colorOf, ch);   // 本番と同じルールで吸う
+      if (!e) break;
+      alive[e.r][e.c] = false; got++; remain[ch]--; total--;
+    }
+    seq.push({ch, n: got});
+  }
+  const tray = Array.from({length: cols}, () => []);
+  seq.forEach((p, i) => tray[i % cols].push(p));
+  return tray;
+}
+
+// ===== 6. ゲーム本体 =====
+class Game extends Phaser.Scene {
+  constructor(){ super('game'); }
+  init(data){
+    this.tutorial = data.level === 'tut';
+    this.level = this.tutorial ? 0 : (data.level || 0);
+  }
+
+  create(){
+    const lv = this.tutorial ? TUTORIAL : LEVELS[this.level];
+    this.n = lv.art.length;                    // 縦横のマス数（16・32・64）
+    this.cell = BOARD / this.n;                // 1マスの大きさ
+    this.over = false;
+    this.started = false;
+    this.fever = false; feverBgm = false;
+    this.maxMs = 0;            // 5個同時が続いている時間
+    this.feverLeft = 0;        // フィーバーの残り時間
+    this.bg = this.add.rectangle(W/2, H/2, W, H, 0xf7dfb4).setDepth(-10);   // 背景（フィーバー中に色が変わる）
+    this.score = 0;                // スコアはステージごと
+    this.lastK = 0;
+    this.add.text(W/2, 32, this.tutorial ? 'チュートリアル' : `ステージ ${this.level+1}：${lv.name}（${this.n}×${this.n}）`, {fontFamily:'sans-serif', fontSize:'18px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5);
+
+    // 額縁とドット
+    this.frame = this.add.rectangle(W/2, GY + BOARD/2, BOARD + 20, BOARD + 20, 0xc8935a).setStrokeStyle(4, 0x8a5a2b);
+    const gap = this.n <= 16 ? 2 : this.n <= 32 ? 1 : 0.5;
+    this.cells = [];
+    for (let r = 0; r < this.n; r++) {
+      this.cells.push([]);
+      for (let c = 0; c < this.n; c++) {
+        const ch = lv.art[r][c];
+        const rect = this.add.rectangle(GX + (c + .5) * this.cell, GY + (r + .5) * this.cell, this.cell - gap, this.cell - gap, COLORS[ch]);
+        this.cells[r].push({rect, ch, r, c, alive: true});
+      }
+    }
+    // ドット絵をタップ → その色のパーツがどこにあるかを光らせる（色が見分けにくいときの助け）
+    this.hintObjs = [];
+    this.setupLoupe();
+    this.left = this.n * this.n;
+    this.leftText = this.add.text(18, GY + BOARD + 28, '', {fontFamily:'sans-serif', fontSize:'15px', color:'#6b4423'}).setOrigin(0, .5);
+    this.scoreText = this.add.text(W - 18, GY + BOARD + 28, '', {fontFamily:'sans-serif', fontSize:'18px', fontStyle:'bold', color:'#6b4423'}).setOrigin(1, .5);
+    this.comboText = this.add.text(W/2, SLOT_Y - 38, '', {fontFamily:'sans-serif', fontSize:'16px', fontStyle:'bold', color:'#ffffff', stroke:'#333333', strokeThickness:4}).setOrigin(.5).setDepth(15);
+    this.updateScore();
+    // キラキラの粒（パーティクル）用の小さな画像を作る
+    if (!this.textures.exists('spark')) {
+      const gfx = this.make.graphics({x: 0, y: 0, add: false});
+      gfx.fillStyle(0xffffff).fillCircle(4, 4, 4).generateTexture('spark', 8, 8); gfx.destroy();
+    }
+    this.sparks = this.add.particles(0, 0, 'spark', {
+      speed: {min: 80, max: 260}, lifespan: 600, scale: {start: 1, end: 0},
+      tint: [0xffe066, 0xff7eb6, 0x7ee0ff, 0xffffff], emitting: false
+    }).setDepth(16);
+    this.updateLeft();
+
+    // 登録スペース（5個）
+    this.slotX = i => W/2 + (i - 2) * 72;
+    for (let i = 0; i < SLOT_MAX; i++)
+      this.add.rectangle(this.slotX(i), SLOT_Y, 64, 52, 0xffffff, .45).setStrokeStyle(2, 0xc8935a);
+    this.slots = new Array(SLOT_MAX).fill(null);
+
+    // パーツの山
+    if (this.tutorial) {
+      this.tutSeq = TUTORIAL.seq.map(p => ({...p}));          // 押す順番どおりのパーツ
+      this.tray = Array.from({length: TRAY_COLS}, () => []);
+      this.tutSeq.forEach((p, i) => this.tray[i % TRAY_COLS].push(p));
+    } else {
+      this.tray = buildTray(lv.art, lv.sizes, STAGE_SEEDS[this.level], lv.cols || TRAY_COLS, lv.late || '');   // ステージごとに決まった並び
+    }
+    this.trayObjs = [];
+    this.drawTray();
+
+    // フィーバーゲージ
+    this.gaugeBg = this.add.rectangle(W/2, SLOT_Y + 40, 300, 10, 0x000000, .15).setStrokeStyle(1, 0x8a5a2b, .5);
+    this.gauge = this.add.rectangle(W/2 - 150, SLOT_Y + 40, 0, 10, 0xb84dff).setOrigin(0, .5);
+    this.gaugeText = this.add.text(W/2, SLOT_Y + 40, '5個同時で FEVER ゲージがたまる', {fontFamily:'sans-serif', fontSize:'10px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5);
+    // フィーバー中の演出用：画面のふちの光と、左右から降るキラキラ
+    this.edge = this.add.rectangle(W/2, H/2, W - 6, H - 6).setStrokeStyle(6, 0xff4fa3).setDepth(14).setVisible(false);
+    const rain = x => this.add.particles(0, 0, 'spark', {
+      x, y: -10, speedY: {min: 160, max: 320}, speedX: {min: -20, max: 20},
+      lifespan: 3500, scale: {start: .9, end: .3}, alpha: {start: .9, end: 0},
+      tint: [0xffe066, 0xff7eb6, 0x7ee0ff, 0xb98cff, 0xffffff], frequency: 45, emitting: false
+    }).setDepth(14);
+    this.feverRain = [rain({min: 0, max: GX - 2}), rain({min: W - GX + 2, max: W}), rain({min: 0, max: W})];
+    this.feverRain[2].setDepth(-5);             // 3つ目は絵の後ろ側（見やすさを保つ）
+    this.feverText = this.add.text(W/2, GY + BOARD/2, '', {fontFamily:'sans-serif', fontSize:'44px', fontStyle:'bold', color:'#ffffff', stroke:'#b84dff', strokeThickness:8}).setOrigin(.5).setDepth(26).setAlpha(0);
+
+    this.msg = this.add.text(W/2, SLOT_Y + 58, '', {fontFamily:'sans-serif', fontSize:'15px', color:'#c0392b', fontStyle:'bold'}).setOrigin(.5);
+    if (this.tutorial) this.button(W - 44, 32, 'もどる', () => this.scene.start('title'), 74);
+    else this.button(W - 44, 32, 'やり直し', () => this.scene.restart({level: this.level}), 74);
+    bgmButton(this);
+
+    this.time.addEvent({delay: TICK_MS, loop: true, callback: () => this.tick()});
+    if (this.tutorial) this.startTutorial();
+    else if (this.level === 0) this.showRules();
+    else this.showIntro();
+  }
+
+  // ステージ1の始まり：遊び方とボーナスを1枚で説明
+  showRules(){
+    const objs = [];
+    objs.push(this.add.rectangle(W/2, H/2, W, H, 0x000000, .6).setDepth(30).setInteractive());
+    objs.push(this.add.rectangle(W/2, H/2, 330, 410, 0xfff6e3).setStrokeStyle(4, 0x8a5a2b).setDepth(31));
+    const T = (y, str, size, color, bold) => objs.push(this.add.text(W/2, y, str, {fontFamily:'sans-serif', fontSize: size + 'px', fontStyle: bold ? 'bold' : 'normal', color, align:'center'}).setOrigin(.5).setDepth(32));
+    T(H/2 - 172, 'あそびかた', 26, '#6b4423', true);
+    T(H/2 - 132, 'パーツをタップして登録スペースへ。\n同じ色のドットを、下の段から吸い取るよ', 14, '#6b4423');
+    T(H/2 - 84, '★ 同時に吸い取るとボーナス！ ★', 18, '#d35400', true);
+    for (let k = 1; k <= 5; k++)
+      T(H/2 - 52 + (k - 1) * 30, k === 1 ? '1個 → 1ドット2点' : `${k}個同時で${COMBO_STYLE[k].label}（1ドット${2 ** k}点）`, 14 + k, k === 1 ? '#6b4423' : COMBO_STYLE[k].color, true);
+    T(H/2 + 102, '5コンボを0.5秒続けるとフィーバー！\n1ドット50点。パーツを置くと時間が+0.3秒', 13, '#b84dff', true);
+    T(H/2 + 138, '空きがなくて吸えなくなるとゲームオーバー', 12, '#c0392b', true);
+    const btn = this.button(W/2, H/2 + 176, 'スタート', () => {
+      objs.forEach(o => o.destroy()); btn.destroy(); btn.box.destroy();
+      this.started = true;
+    }, 160, 33);
+  }
+
+  // 面の始まり：ステージ名を出して、タップでスタート
+  showIntro(){
+    const bg = this.add.rectangle(W/2, H/2, W, H, 0x000000, .55).setDepth(30).setInteractive();
+    const t1 = this.add.text(W/2, H/2 - 40, `ステージ ${this.level + 1}`, {fontFamily:'sans-serif', fontSize:'40px', fontStyle:'bold', color:'#ffe066', stroke:'#333333', strokeThickness:6}).setOrigin(.5).setDepth(31);
+    const t2 = this.add.text(W/2, H/2 + 20, `${LEVELS[this.level].name}（${this.n}×${this.n}）`, {fontFamily:'sans-serif', fontSize:'20px', fontStyle:'bold', color:'#ffffff'}).setOrigin(.5).setDepth(31);
+    const t3 = this.add.text(W/2, H/2 + 80, 'タップでスタート', {fontFamily:'sans-serif', fontSize:'18px', color:'#ffffff'}).setOrigin(.5).setDepth(31);
+    this.tweens.add({targets: t3, alpha: .3, duration: 600, yoyo: true, repeat: -1});
+    bg.once('pointerdown', () => { [bg, t1, t2, t3].forEach(o => o.destroy()); this.started = true; });
+  }
+
+  // ===== チュートリアル =====
+  // 決まった順番でパーツを押してもらい、ルールとフィーバーを体験してもらう
+  startTutorial(){
+    this.started = true;
+    this.paused = false;        // true の間は、吸い取りが止まる（時間停止）
+    this.tutFree = false;       // true になったら自由にプレイ
+    this.tutTarget = null;      // 次に押すパーツの番号（null は「待つ」）
+    this.tutBox = this.add.rectangle(W/2, GY + 46, BOARD - 10, 78, 0xffffff, .94).setStrokeStyle(3, 0xd35400).setDepth(27);
+    this.tutText = this.add.text(W/2, GY + 46, '', {fontFamily:'sans-serif', fontSize:'15px', fontStyle:'bold', color:'#6b4423', align:'center', wordWrap:{width: BOARD - 30}}).setOrigin(.5).setDepth(28);
+    this.tutArrow = this.add.text(0, TRAY_Y - 46, '▼', {fontFamily:'sans-serif', fontSize:'30px', color:'#d35400', stroke:'#ffffff', strokeThickness:4}).setOrigin(.5).setDepth(28).setVisible(false);
+    this.tweens.add({targets: this.tutArrow, y: TRAY_Y - 36, duration: 400, yoyo: true, repeat: -1});
+    this.tutGlow = this.add.rectangle(0, TRAY_Y, 76, 64).setStrokeStyle(5, 0xffe066).setDepth(18).setVisible(false);
+    this.tweens.add({targets: this.tutGlow, alpha: .3, duration: 350, yoyo: true, repeat: -1});
+    this.pauseText = this.add.text(W/2, SLOT_Y - 38, '⏸ 時間停止中', {fontFamily:'sans-serif', fontSize:'18px', fontStyle:'bold', color:'#2980b9', stroke:'#ffffff', strokeThickness:4}).setOrigin(.5).setDepth(28).setVisible(false);
+    this.tutGo('brown1');
+  }
+
+  // 説明を出して、次に押すパーツを指す
+  tutSay(text, target){
+    this.tutText.setText(text);
+    this.tweens.add({targets: [this.tutBox, this.tutText], scale: {from: 1.08, to: 1}, duration: 200});
+    this.tutTarget = target;
+    this.tutPoint();
+  }
+  // 次に押すパーツの列に、矢印と光る枠を出す
+  tutPoint(){
+    const t = this.tutTarget;
+    const col = t === null || this.tutFree ? -1 : this.tray.findIndex(c => c[0] === this.tutSeq[t]);
+    if (col < 0) { this.tutArrow.setVisible(false); this.tutGlow.setVisible(false); return; }
+    const x = this.trayX(col);
+    this.tutArrow.setX(x).setVisible(true);
+    this.tutGlow.setX(x).setVisible(true);
+  }
+  setPaused(on){
+    this.paused = on;
+    this.pauseText.setVisible(on);
+  }
+
+  // チュートリアルの手順
+  tutGo(step){
+    this.tutState = step;
+    switch (step) {
+      case 'brown1': this.tutSay('① 光っているパーツをタップして、\n登録スペースに置いてみよう', 0); break;
+      case 'watch1': this.tutSay('② 同じ色（茶色）のドットを、\nいちばん下の段の、左から吸い取るよ！', null); break;
+      case 'brown2': this.tutSay('③ もう1つ茶色をタップ。\n下の段がなくなると、1つ上の段を吸うよ', 1); break;
+      case 'watch2': this.tutSay('上の段に進んだね！', null); break;
+      case 'double': this.tutSay('④ 2つ同時に吸い取るとボーナス！\nまず、緑のパーツをタップ', 2); break;
+      case 'double2': this.setPaused(true); this.tutSay('時間を止めたよ。\nもう1つの緑もタップしよう', 3); break;
+      case 'watchDouble': this.setPaused(false); this.tutSay('2個同時で2コンボ！ 1ドット4点になるよ\n（3コンボ8点・4コンボ16点・5コンボ32点）', null); break;
+      case 'fever': this.tutSay('⑤ 次はフィーバー！ 5コンボを0.5秒\n続けるとフィーバー。まず1つタップ', 4); break;
+      case 'fever2': this.setPaused(true); this.tutSay('時間を止めたよ！\n光るパーツを順番に、あと4つタップ', 5); break;
+      case 'feverKeep': this.setPaused(false); this.tutSay('5コンボ！ そのままキープしよう\n下のゲージを見てね', null); break;
+      case 'feverOn': this.tutSay('フィーバー！！ 1ドット50点！\nパーツを置くと、時間が0.3秒のびるよ', null); break;
+      case 'free':
+        this.tutFree = true;
+        this.tutSay('⑥ ここからは自由にプレイ！\n全部消せばクリア。詰まるとゲームオーバー', null);
+        this.time.delayedCall(4000, () => { if (this.tutBox.active) this.tweens.add({targets: [this.tutBox, this.tutText], alpha: 0, duration: 400}); });
+        break;
+    }
+  }
+
+  // パーツを置いたあとに呼ぶ（tは置いたパーツの番号）
+  tutPicked(t){
+    if (t === 0) this.tutGo('watch1');
+    else if (t === 1) this.tutGo('watch2');
+    else if (t === 2) this.tutGo('double2');
+    else if (t === 3) this.tutGo('watchDouble');
+    else if (t === 4) this.tutGo('fever2');
+    else if (t >= 5 && t < 8) this.tutSay(`いいね！ あと${8 - t}つ`, t + 1);
+    else if (t === 8) this.tutGo('feverKeep');
+  }
+
+  // 吸い取りのたびに呼ぶ：パーツが全部なくなったら、次の手順へ
+  tutCheck(){
+    if (!this.slots.every(x => !x)) return;
+    const next = {watch1:'brown2', watch2:'double', watchDouble:'fever', feverKeep:'free', feverOn:'free'}[this.tutState];
+    if (!next) return;
+    this.tutState = 'wait';
+    this.time.delayedCall(500, () => this.tutGo(next));
+  }
+
+
+  updateScore(){ this.scoreText.setText(`スコア ${this.score}`); }
+
+  // フィーバーの判定（吸い取りの1回ごとに呼ぶ）
+  updateFever(k){
+    if (!this.fever) {
+      this.maxMs = k === 5 ? this.maxMs + TICK_MS : 0;
+      if (this.maxMs >= FEVER_NEED_MS) this.startFever();
+    } else if (k === 5) {
+      // 5個同時の間は、残り時間が減らない
+    } else {
+      this.feverLeft -= TICK_MS;
+      if (this.feverLeft <= 0) this.endFever();
+    }
+    // ゲージの表示
+    if (this.fever) {
+      this.gauge.width = 300 * Math.min(1, this.feverLeft / FEVER_AFTER_MS);
+      this.gaugeText.setText(`フィーバー！！ のこり ${(this.feverLeft / 1000).toFixed(1)}秒${k === 5 ? '（5コンボ中は減らない）' : ''}`).setColor('#ffffff');
+    } else {
+      this.gauge.width = 300 * Math.min(1, this.maxMs / FEVER_NEED_MS);
+      this.gaugeText.setText(this.maxMs > 0 ? `FEVERまで あと ${((FEVER_NEED_MS - this.maxMs) / 1000).toFixed(1)}秒` : '5個同時で FEVER ゲージがたまる').setColor('#6b4423');
+    }
+  }
+
+  // フィーバー中にパーツを置くと、時間がのびる
+  addFeverTime(){
+    this.feverLeft += FEVER_ADD_MS;
+    const t = this.add.text(W/2 + 110, SLOT_Y + 40, `+${FEVER_ADD_MS / 1000}秒`, {fontFamily:'sans-serif', fontSize:'16px', fontStyle:'bold', color:'#ffffff', stroke:'#b84dff', strokeThickness:4}).setOrigin(.5).setDepth(26);
+    this.tweens.add({targets: t, y: SLOT_Y + 10, alpha: 0, duration: 700, onComplete: () => t.destroy()});
+  }
+
+  startFever(){
+    this.fever = true; feverBgm = true;
+    if (this.tutorial && this.tutState === 'feverKeep') this.tutGo('feverOn');
+    this.feverLeft = FEVER_AFTER_MS;
+    feverSound();
+    this.cameras.main.flash(300, 255, 230, 255);
+    this.cameras.main.shake(400, 0.008);
+    this.sparks.explode(80, W/2, GY + BOARD/2);
+    this.edge.setVisible(true);
+    this.feverRain.forEach(r => r.start());
+    this.feverText.setText('フィーバー！！').setAlpha(1).setScale(.3);
+    this.tweens.add({targets: this.feverText, scale: 1.1, duration: 400, ease: 'Back.easeOut'});
+    this.tweens.add({targets: this.feverText, alpha: 0, delay: 1300, duration: 500});
+  }
+
+  endFever(){
+    if (!this.fever) return;
+    this.fever = false; feverBgm = false;
+    this.maxMs = 0;
+    this.edge.setVisible(false);
+    this.feverRain.forEach(r => r.stop());
+    this.bg.setFillStyle(0xf7dfb4);
+    this.frame.setStrokeStyle(4, 0x8a5a2b);
+    this.gauge.setFillStyle(0xb84dff);
+  }
+
+  // 毎フレーム：フィーバー中は色を虹色に変化させる
+  update(time){
+    if (!this.fever) return;
+    const h = (time / 2000) % 1;
+    const C = Phaser.Display.Color.HSVToRGB;
+    this.bg.setFillStyle(C(h, .22, 1).color);                       // 背景は薄い色で（絵が見やすいように）
+    this.frame.setStrokeStyle(6, C((h + .5) % 1, .8, 1).color);
+    this.edge.setStrokeStyle(6, C((h + .25) % 1, .9, 1).color, .8 + .2 * Math.sin(time / 80));
+    this.gauge.setFillStyle(C(h, .7, 1).color);
+    // 文字を虹色に流す
+    if (this.comboText.text) rainbowFill(this.comboText, time);
+    if (this.feverText.alpha > 0) rainbowFill(this.feverText, time);
+  }
+
+  // 1回の吸い取りで、同時に吸ったパーツの数(k)に応じて点数と演出
+  scoreTick(k, slotIdx){
+    const per = this.fever ? FEVER_POINT : 2 ** k, pts = per * k;
+    this.score += pts;
+    this.updateScore();
+    if (k === 1 && !this.fever) { this.comboText.setText(''); this.lastK = 1; return; }
+
+    const st = this.fever ? FEVER_STYLE : COMBO_STYLE[k];
+    this.comboText.setText(st.label).setFontSize(st.size)
+      .setStroke(st.stroke, 5).setShadow(0, 0, st.color, st.glow, true, true);
+    if (!this.fever) this.comboText.setFill(st.color);              // フィーバー中は update() で虹色にする
+    if (this.fever) slotIdx.forEach(i => this.sparks.explode(4, this.slotX(i), SLOT_Y));
+    this.tweens.add({targets: this.comboText, scale: {from: 1.25, to: 1}, duration: 120});
+    this.tweens.add({targets: this.scoreText, scale: {from: 1 + k * 0.04, to: 1}, duration: 120});
+    comboSound(k);
+
+    // 吸い取っているパーツを光らせる
+    slotIdx.forEach(i => {
+      const s = this.slots[i];
+      if (s && s.box.active) s.box.setStrokeStyle(3 + k, 0xffffff, 1);
+    });
+    // 3個以上：キラキラの粒
+    if (k >= 3) slotIdx.forEach(i => this.sparks.explode(k * 2, this.slotX(i), SLOT_Y));
+
+    // 段階が上がった瞬間だけ、大きな演出
+    if (k > this.lastK) {
+      levelUpSound(k);
+      if (k >= 3) this.cameras.main.shake(120 + k * 40, 0.002 * k);
+      if (k >= 4) this.cameras.main.flash(150, 255, 255, 255);
+      const pop = this.add.text(W/2, SLOT_Y - 80, st.label, {fontFamily:'sans-serif', fontSize: (st.size + 10) + 'px', fontStyle:'bold', color: st.color, stroke:'#ffffff', strokeThickness:6}).setOrigin(.5).setDepth(25).setShadow(0, 0, st.color, st.glow, true, true);
+      this.tweens.add({targets: pop, y: SLOT_Y - 130, alpha: 0, scale: {from: .6, to: 1.2}, duration: 700 + k * 100, ease: 'Back.easeOut', onComplete: () => pop.destroy()});
+      if (k === 5) this.sparks.explode(60, W/2, SLOT_Y - 80);
+    }
+    this.lastK = k;
+  }
+
+  // ドット絵のタップと長押し
+  //   タップ：その色のパーツを教える
+  //   長押し：指の上に「虫眼鏡」が出て、拡大して見られる。指を離したマスの色を教える
+  setupLoupe(){
+    const LOUPE_CELLS = 7, LOUPE_PX = 20, SIZE = LOUPE_CELLS * LOUPE_PX;
+    const cellAt = (x, y) => {
+      const c = Math.floor((x - GX) / this.cell), r = Math.floor((y - GY) / this.cell);
+      return (r < 0 || c < 0 || r >= this.n || c >= this.n) ? null : {r, c};
+    };
+    const loupe = this.add.container(0, 0).setDepth(40).setVisible(false);
+    const frame = this.add.rectangle(0, 0, SIZE + 8, SIZE + 8, 0x333333).setStrokeStyle(3, 0xffffff);
+    const g = this.add.graphics();
+    const center = this.add.rectangle(0, 0, LOUPE_PX + 2, LOUPE_PX + 2).setStrokeStyle(3, 0xffffff);
+    const center2 = this.add.rectangle(0, 0, LOUPE_PX + 7, LOUPE_PX + 7).setStrokeStyle(2, 0x000000);
+    loupe.add([frame, g, center2, center]);
+    let timer = null, pressing = false, active = false;
+
+    const draw = (x, y) => {
+      const pos = cellAt(x, y);
+      // 指で隠れないように、指の少し上に出す（画面の外に出ないように調整）
+      const lx = Phaser.Math.Clamp(x, SIZE / 2 + 6, W - SIZE / 2 - 6);
+      const ly = y - SIZE / 2 - 50 < SIZE / 2 + 6 ? y + SIZE / 2 + 50 : y - SIZE / 2 - 50;
+      loupe.setPosition(lx, ly);
+      g.clear();
+      if (!pos) return;
+      const half = Math.floor(LOUPE_CELLS / 2);
+      for (let dr = -half; dr <= half; dr++) for (let dc = -half; dc <= half; dc++) {
+        const r = pos.r + dr, c = pos.c + dc;
+        const inside = r >= 0 && c >= 0 && r < this.n && c < this.n;
+        const cell = inside ? this.cells[r][c] : null;
+        g.fillStyle(cell && cell.alive ? COLORS[cell.ch] : 0xc8935a, 1);
+        g.fillRect(-SIZE / 2 + (dc + half) * LOUPE_PX + 1, -SIZE / 2 + (dr + half) * LOUPE_PX + 1, LOUPE_PX - 2, LOUPE_PX - 2);
+      }
+    };
+    const pick = (x, y) => {
+      const pos = cellAt(x, y);
+      if (pos && this.cells[pos.r][pos.c].alive) this.showColorHint(this.cells[pos.r][pos.c]);
+    };
+
+    this.add.zone(GX + BOARD/2, GY + BOARD/2, BOARD, BOARD).setInteractive().on('pointerdown', ptr => {
+      pressing = true; active = false;
+      timer = this.time.delayedCall(300, () => {            // 0.3秒押し続けたら、虫眼鏡を出す
+        if (!pressing) return;
+        active = true; loupe.setVisible(true); draw(ptr.worldX, ptr.worldY);
+      });
+    });
+    this.input.on('pointermove', ptr => { if (active) draw(ptr.worldX, ptr.worldY); });
+    this.input.on('pointerup', ptr => {
+      if (!pressing) return;
+      pressing = false;
+      if (timer) timer.remove();
+      loupe.setVisible(false);
+      pick(ptr.worldX, ptr.worldY);                         // タップでも長押しでも、離したマスの色を教える
+      active = false;
+    });
+  }
+
+  // タップした色のパーツを探して、光る枠で教える
+  showColorHint(cell){
+    this.hintObjs.forEach(o => o.destroy());
+    this.hintObjs = [];
+    const ch = cell.ch;
+    // 黒と白の二重の枠（どんな色の上でも目立つように）
+    const ring = (x, y, w, h) => {
+      const outer = this.add.rectangle(x, y, w + 4, h + 4).setStrokeStyle(6, 0x222222).setDepth(19);
+      const inner = this.add.rectangle(x, y, w, h).setStrokeStyle(3, 0xffffff).setDepth(19);
+      this.tweens.add({targets: [outer, inner], alpha: .15, duration: 220, yoyo: true, repeat: 4, onComplete: () => { outer.destroy(); inner.destroy(); }});
+      this.hintObjs.push(outer, inner);
+    };
+    // タップしたマス
+    ring(cell.rect.x, cell.rect.y, Math.max(this.cell, 10) + 4, Math.max(this.cell, 10) + 4);
+    // 登録スペースと、パーツの山（見えている3段）
+    let found = 0, deep = null;
+    this.slots.forEach((s, i) => { if (s && s.ch === ch) { ring(this.slotX(i), SLOT_Y, 70, 58); found++; } });
+    this.tray.forEach((col, i) => col.forEach((p, k) => {
+      if (p.ch !== ch) return;
+      if (k <= 2) { ring(this.trayX(i), TRAY_Y + k * 60, 70, 58); found++; }
+      else if (!deep || k < deep.k) deep = {i, k};
+    }));
+    const msg = found ? 'この色のパーツは、光っているところ'
+      : deep ? `この色は、${deep.i + 1}列目の上から${deep.k + 1}番目` : 'この色のパーツは、もうありません';
+    this.msg.setText(msg);
+    // メッセージの左に、色見本を出す
+    const sw = this.add.rectangle(W/2 - this.msg.width/2 - 14, SLOT_Y + 58, 18, 18, COLORS[ch]).setStrokeStyle(2, 0x333333).setDepth(19);
+    this.hintObjs.push(sw);
+    this.time.delayedCall(2000, () => { if (this.msg.text.endsWith(msg)) this.msg.setText(''); if (sw.active) sw.destroy(); });
+  }
+
+  // 色つき数字ブロックを1個描く
+  block(x, y, p, alpha){
+    const box = this.add.rectangle(x, y, 64, 52, COLORS[p.ch], alpha).setStrokeStyle(3, 0x000000, .25 * alpha);
+    const txt = this.add.text(x, y, String(p.n), {fontFamily:'sans-serif', fontSize:'22px', fontStyle:'bold', color:'#ffffff', stroke:'#333333', strokeThickness:4}).setOrigin(.5).setAlpha(alpha).setDepth(17);   // 数字はキラキラより手前
+    return {box, txt};
+  }
+
+  // パーツの山の i 列目の横位置（4列なら84px、5列なら74pxおき）
+  trayX(i){
+    const cols = this.tray.length, gap = cols >= 5 ? 74 : 84;
+    return W/2 + (i - (cols - 1) / 2) * gap;
+  }
+
+  drawTray(){
+    this.trayObjs.forEach(o => { o.box.destroy(); o.txt.destroy(); });
+    this.trayObjs = [];
+    for (let i = 0; i < this.tray.length; i++) {
+      const x = this.trayX(i);
+      for (let k = Math.min(2, this.tray[i].length - 1); k >= 0; k--) {
+        const o = this.block(x, TRAY_Y + k * 60, this.tray[i][k], k === 0 ? 1 : .4);
+        if (k === 0) o.box.setInteractive({useHandCursor: true}).on('pointerdown', () => this.pick(i));
+        this.trayObjs.push(o);
+      }
+    }
+  }
+
+  // パーツをタップ → 空いている登録スペースへ
+  pick(i){
+    if (this.over || !this.tray[i].length) return;
+    let tutIdx = -1;
+    if (this.tutorial && !this.tutFree) {
+      const warn = str => { this.msg.setText(str); this.time.delayedCall(900, () => this.msg.setText('')); };
+      if (this.tutTarget === null) { warn('吸い取り終わるまで待ってね'); return; }
+      if (this.tray[i][0] !== this.tutSeq[this.tutTarget]) { warn('光っているパーツをタップしてね'); return; }
+      tutIdx = this.tutTarget;
+    }
+    const idx = this.slots.indexOf(null);
+    if (idx < 0) { this.msg.setText('空きがありません'); this.time.delayedCall(900, () => this.msg.setText('')); return; }
+    const p = this.tray[i].shift();
+    const o = this.block(this.slotX(idx), SLOT_Y, p, 1);
+    this.slots[idx] = {ch: p.ch, n: p.n, ...o};
+    this.drawTray();
+    if (this.fever) this.addFeverTime();
+    if (tutIdx >= 0) this.tutPicked(tutIdx);
+  }
+
+  // 同じ色のパーツが、その色の「いちばん下の段」のドットから吸い取る
+  tick(){
+    if (this.over || !this.started || this.paused) return;
+    const exposed = exposedCells((r, c) => this.cells[r][c].alive, this.n).map(e => this.cells[e.r][e.c]);
+
+    let absorbed = false;
+    const absorbedIdx = [];
+    this.slots.forEach((s, i) => {
+      if (!s) return;
+      s.box.setStrokeStyle(3, 0x000000, .25);
+      const e = lowest(exposed.filter(x => x.alive), x => x.ch, s.ch);
+      if (!e) return;
+      e.alive = false; e.rect.setVisible(false);
+      this.flyTo(e, i, s);
+      s.n--; s.txt.setText(String(s.n));
+      this.left--; absorbed = true; absorbedIdx.push(i);
+      if (s.n === 0) {
+        this.slots[i] = null;
+        this.tweens.add({targets: [s.box, s.txt], scale: 0, duration: 200, delay: FLY_MS + 200, onComplete: () => { s.box.destroy(); s.txt.destroy(); }});
+      }
+    });
+    this.updateLeft();
+    if (absorbedIdx.length) this.scoreTick(absorbedIdx.length, absorbedIdx);
+    else { this.lastK = 0; this.comboText.setText(''); }
+    this.updateFever(absorbedIdx.length);
+    if (this.tutorial && !this.tutFree) this.tutCheck();
+
+    if (this.left === 0) this.time.delayedCall(FLY_MS + 300, () => this.finish(true));
+    else if (!absorbed && this.slots.every(s => s)) this.finish(false);
+  }
+
+  // 吸われたドットが、パーツに向かって飛んでいく
+  flyTo(e, i, s){
+    const size = Math.max(this.cell, 9);
+    const fly = this.add.rectangle(e.rect.x, e.rect.y, size, size, COLORS[e.ch]).setStrokeStyle(2, 0xffffff).setDepth(10);
+    this.tweens.add({
+      targets: fly, scale: 1.7, duration: 90, yoyo: true,          // まず「ポン」とふくらむ
+      onComplete: () => this.tweens.add({
+        targets: fly, x: this.slotX(i), y: SLOT_Y, scale: .5, angle: 180,
+        duration: FLY_MS, ease: 'Cubic.easeIn',                   // だんだん速く吸い込まれる
+        onComplete: () => {
+          fly.destroy();
+          suckSound(i);                                           // 届いたら吸い取り音
+          if (s.box.active) this.tweens.add({targets: [s.box, s.txt], scale: 1.12, duration: 60, yoyo: true});
+        }
+      })
+    });
+  }
+
+  updateLeft(){ this.leftText.setText(`のこり ${this.left}`); }
+
+  finish(win){
+    if (this.over && win) return;
+    this.over = true;
+    this.endFever();
+    if (this.tutArrow) { this.tutArrow.setVisible(false); this.tutBox.setVisible(false); this.tutText.setVisible(false); }
+    this.add.rectangle(W/2, H/2, W, H, 0x000000, .6).setDepth(20).setInteractive();
+    const big = (y, str, color) => this.add.text(W/2, y, str, {fontFamily:'sans-serif', fontSize:'40px', fontStyle:'bold', color, stroke:'#333333', strokeThickness:6, align:'center'}).setOrigin(.5).setDepth(21);
+    const small = (y, str) => this.add.text(W/2, y, str, {fontFamily:'sans-serif', fontSize:'20px', fontStyle:'bold', color:'#ffffff', align:'center'}).setOrigin(.5).setDepth(21);
+
+    // チュートリアル
+    if (this.tutorial) {
+      big(H/2 - 100, win ? 'チュートリアル\n完了！' : 'ゲームオーバー', win ? '#ffe066' : '#ffffff');
+      this.button(W/2, H/2 + 20, win ? '本番スタート' : 'もう一度', () => win ? this.scene.start('game', {level: 0}) : this.scene.restart({level: 'tut'}), 180, 21);
+      this.button(W/2, H/2 + 75, 'タイトルへ', () => this.scene.start('title'), 180, 21);
+      return;
+    }
+
+    // ハイスコアは、ステージごとに記録
+    if (win) saveCleared(this.level);
+    const old = loadBest(this.level);
+    const isNew = win && this.score > old;
+    if (isNew) saveBest(this.level, this.score);
+    const stage = this.level + 1;
+    const hasNext = this.level + 1 < LEVELS.length;
+    big(H/2 - 120, !win ? 'ゲームオーバー' : hasNext ? 'クリア！' : 'ぜんぶクリア！', win ? '#ffe066' : '#ffffff');
+    small(H/2 - 50, `ステージ${stage} スコア ${this.score}${isNew ? '\nハイスコア更新！' : `\nハイスコア ${Math.max(old, 0)}`}`);
+
+    if (!win) {
+      this.button(W/2, H/2 + 50, 'やり直す', () => this.scene.restart({level: this.level}), 180, 21);
+      this.button(W/2, H/2 + 105, 'タイトルへ', () => this.scene.start('title'), 180, 21);
+    } else if (!RANK_STAGES.includes(stage)) {
+      // ステージ1：ランキングなし
+      this.button(W/2, H/2 + 50, '次のステージ', () => this.scene.restart({level: this.level + 1}), 180, 21);
+      this.button(W/2, H/2 + 105, 'タイトルへ', () => this.scene.start('title'), 180, 21);
+    } else {
+      this.checkRanking(small, stage, hasNext);
+    }
+  }
+
+  // ステージ2・3をクリアしたとき：そのステージのベスト20に入ったら、名前を登録できる
+  async checkRanking(small, stage, hasNext){
+    const status = small(H/2 + 20, 'ランキングを確認中…').setFontSize(15);
+    const after = () => {
+      let y = H/2 + 70;
+      if (hasNext) { this.button(W/2, y, '次のステージ', () => this.scene.restart({level: this.level + 1}), 200, 21); y += 50; }
+      this.button(W/2, y, 'ランキングを見る', () => this.scene.start('ranking', {stage}), 200, 21); y += 50;
+      this.button(W/2, y, 'タイトルへ', () => this.scene.start('title'), 200, 21);
+    };
+    let list;
+    try { list = await fetchRanking(stage); }
+    catch (e) { status.setText('ランキングにつながりませんでした'); after(); return; }
+    if (!this.scene.isActive()) return;
+    if (!isRankIn(list, this.score)) { status.setText('ベスト20には届きませんでした'); after(); return; }
+    status.setText('');
+    this.showNameForm(status, after, stage);
+  }
+
+  // 名前の入力欄（HTMLの入力欄を、ゲーム画面の上に重ねる）
+  showNameForm(status, after, stage){
+    const form = document.createElement('div');
+    form.id = 'nameForm';
+    form.innerHTML = '<div>ステージ' + stage + ' ベスト20 入り！<br>名前を登録しますか？</div><input maxlength="10" placeholder="なまえ（10文字まで）"><div><button class="main">登録する</button><button>登録しない</button></div><div class="err" style="color:#c0392b;font-size:12px"></div>';
+    document.body.appendChild(form);
+    const input = form.querySelector('input'), [ok, skip] = form.querySelectorAll('button'), err = form.querySelector('.err');
+    const close = () => form.remove();
+    this.events.once('shutdown', close);              // 画面が変わったら、入力欄も消す
+    skip.onclick = () => { close(); status.setText('登録しませんでした'); after(); };
+    ok.onclick = async () => {
+      const name = input.value.trim();
+      if (!name) { err.textContent = '名前を入れてください'; return; }
+      ok.disabled = skip.disabled = true; err.textContent = '登録中…';
+      try {
+        await submitScore(name, this.score, stage);
+        close(); status.setText('登録しました！'); after();
+      } catch (e) {
+        ok.disabled = skip.disabled = false; err.textContent = '登録できませんでした。もう一度試してください';
+      }
+    };
+  }
+
+  button(x, y, label, cb, w, depth = 0){
+    const b = this.add.rectangle(x, y, w, 40, 0xffffff).setStrokeStyle(3, 0x8a5a2b).setInteractive({useHandCursor: true}).setDepth(depth);
+    const t = this.add.text(x, y, label, {fontFamily:'sans-serif', fontSize:'15px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5).setDepth(depth);
+    b.on('pointerdown', cb);
+    t.box = b;
+    return t;
+  }
+}
+
+// ===== 7. タイトル画面 =====
+class Title extends Phaser.Scene {
+  constructor(){ super('title'); }
+  create(){
+    // 飾りのドット（ゆっくり降る）
+    const cols = [0xe84a5f, 0xffd84a, 0x5cc85c, 0x8fd3ff, 0xff9eb5, 0xb84dff];
+    const fall = d => this.tweens.add({targets: d, y: H + 20, duration: (H + 20 - d.y) * 12, onComplete: () => { d.x = Math.random() * W; d.y = -20; fall(d); }});
+    for (let i = 0; i < 40; i++) fall(this.add.rectangle(Math.random() * W, Math.random() * H, 14, 14, cols[i % cols.length], .5));
+    this.add.text(W/2, 170, 'ドット\n吸い取りパズル', {fontFamily:'sans-serif', fontSize:'44px', fontStyle:'bold', color:'#e84a5f', stroke:'#ffffff', strokeThickness:8, align:'center', lineSpacing: 6}).setOrigin(.5);
+    this.add.text(W/2, 272, LEVELS.map((lv, i) => `ステージ${i + 1} ハイスコア ${loadBest(i)}`).join('\n'), {fontFamily:'sans-serif', fontSize:'15px', fontStyle:'bold', color:'#6b4423', align:'center', lineSpacing: 4}).setOrigin(.5);
+    makeButton(this, W/2, 390, 'スタート', () => this.scene.start('select'), 220, 0, 56, 22);
+    makeButton(this, W/2, 466, 'あそびかた（チュートリアル）', () => this.scene.start('game', {level: 'tut'}), 260, 0, 48, 16);
+    makeButton(this, W/2, 532, 'ランキング', () => this.scene.start('ranking', {stage: 2}), 220, 0, 48, 18);
+    bgmButton(this);
+    if (!isOnline()) this.add.text(W/2, H - 30, '※ ランキングは、この端末の中だけに保存されます', {fontFamily:'sans-serif', fontSize:'11px', color:'#8a5a2b'}).setOrigin(.5);
+  }
+}
+
+// ===== ステージ選択画面 =====
+class StageSelect extends Phaser.Scene {
+  constructor(){ super('select'); }
+  create(){
+    this.add.text(W/2, 70, 'ステージをえらぶ', {fontFamily:'sans-serif', fontSize:'26px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5);
+    const cleared = loadCleared();
+    LEVELS.forEach((lv, i) => {
+      const y = 190 + i * 140, open = isUnlocked(i);
+      const card = this.add.rectangle(W/2, y, 320, 116, open ? 0xffffff : 0xd9c7a8).setStrokeStyle(4, 0x8a5a2b);
+      // 小さな見本の絵（ドット絵を縮小して表示）
+      const n = lv.art.length, px = 80 / n;
+      const g = this.add.graphics();
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+        g.fillStyle(COLORS[lv.art[r][c]], open ? 1 : .25);
+        g.fillRect(W/2 - 150 + c * px, y - 40 + r * px, Math.ceil(px), Math.ceil(px));
+      }
+      const tx = W/2 - 55;
+      const st = {fontFamily:'sans-serif', fontStyle:'bold', color: open ? '#6b4423' : '#9a8a70'};
+      this.add.text(tx, y - 34, `ステージ${i + 1}：${lv.name}`, {...st, fontSize:'18px'}).setOrigin(0, .5);
+      this.add.text(tx, y - 8, `${n}×${n}マス${i === 0 ? '（ランキングなし）' : ''}`, {...st, fontSize:'12px'}).setOrigin(0, .5);
+      if (open) {
+        this.add.text(tx, y + 16, `ハイスコア ${loadBest(i)}`, {...st, fontSize:'14px'}).setOrigin(0, .5);
+        if (cleared.includes(i)) this.add.text(tx, y + 38, '✓ クリア済み', {...st, fontSize:'13px', color:'#27ae60'}).setOrigin(0, .5);
+        card.setInteractive({useHandCursor: true}).on('pointerdown', () => this.scene.start('game', {level: i}));
+      } else {
+        this.add.text(tx, y + 22, `🔒 ステージ${i}をクリアすると遊べる`, {...st, fontSize:'12px'}).setOrigin(0, .5);
+      }
+    });
+    makeButton(this, W/2, H - 50, 'タイトルへ', () => this.scene.start('title'), 200);
+    bgmButton(this);
+  }
+}
+
+// ===== 8. ランキング画面 =====
+class Ranking extends Phaser.Scene {
+  constructor(){ super('ranking'); }
+  init(data){ this.stage = data.stage || 2; }
+  async create(){
+    this.add.text(W/2, 34, 'ランキング ベスト20', {fontFamily:'sans-serif', fontSize:'24px', fontStyle:'bold', color:'#6b4423'}).setOrigin(.5);
+    // ステージの切り替えボタン（選んでいるほうを黄色に）
+    RANK_STAGES.forEach((st, i) => {
+      const t = makeButton(this, W/2 + (i - .5) * 130, 76, `ステージ${st}`, () => this.scene.restart({stage: st}), 120, 0, 34);
+      if (st === this.stage) t.box.setFillStyle(0xffe066);
+    });
+    makeButton(this, W/2, H - 40, 'タイトルへ', () => this.scene.start('title'), 200);
+    const status = this.add.text(W/2, 140, '読み込み中…', {fontFamily:'sans-serif', fontSize:'16px', color:'#6b4423'}).setOrigin(.5);
+    let list;
+    try { list = await fetchRanking(this.stage); }
+    catch (e) { if (this.scene.isActive()) status.setText('ランキングにつながりませんでした'); return; }
+    if (!this.scene.isActive()) return;
+    if (!list.length) { status.setText('まだ記録がありません'); return; }
+    status.destroy();
+    list.forEach((row, i) => {
+      const y = 116 + i * 29;
+      const color = i === 0 ? '#d4a000' : i === 1 ? '#8a8a8a' : i === 2 ? '#b06a2c' : '#6b4423';
+      this.add.rectangle(W/2, y, 340, 26, 0xffffff, i % 2 ? .35 : .6);
+      const style = {fontFamily:'sans-serif', fontSize:'16px', fontStyle:'bold', color};
+      this.add.text(40, y, `${i + 1}位`, style).setOrigin(0, .5);
+      this.add.text(95, y, String(row.name).slice(0, 10), style).setOrigin(0, .5);   // 名前は文字としてだけ表示
+      this.add.text(W - 40, y, String(Number(row.score) || 0), style).setOrigin(1, .5);
+    });
+  }
+}
+
+// ===== 9. 起動 =====
+if (window.Phaser) {
+  document.getElementById('load').remove();
+  new Phaser.Game({
+    type: Phaser.AUTO, parent: 'game', backgroundColor: '#f7dfb4',
+    scale: {mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: W, height: H},
+    scene: [Title, StageSelect, Game, Ranking]
+  });
+} else {
+  document.getElementById('load').textContent = 'Phaserを読み込めませんでした。再読み込みしてください。';
+}
+}
+</script>
+</body>
+</html>
